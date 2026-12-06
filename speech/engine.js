@@ -510,7 +510,7 @@
 
     v35('v5', 0x50, sha1);
 
-    const workerUrl = new URL('kaldi-worker.js', document.currentScript.src);
+    const workerUrl = new URL('kaldi-worker.js?v=mobile2', document.currentScript.src);
     function WorkerFactory(options) {return new Worker(workerUrl, options);}
     /* eslint-enable */
 
@@ -862,45 +862,69 @@ function englishGrammar(students) {
             }
             return JSON.stringify([...terms]);
         },
+        describe(p, language='zh') {
+            const en = language.startsWith('en');
+            const word = (zh, english) => en ? english : zh;
+            const attempt = p.attempt > 1 ? word('（重试 ' + (p.attempt-1) + '/2）',' (retry ' + (p.attempt-1) + '/2)') : '';
+            switch (p.stage) {
+            case 'support': return word('检查当前窗口的 WebAssembly 支持','Checking WebAssembly support');
+            case 'worker': return word('正在启动本地语音任务','Starting the speech worker');
+            case 'runtime': return word('正在下载识别组件','Downloading the speech engine') + (p.total ? ' ' + Math.floor(100*Math.min(p.loaded,p.total)/p.total)+'%' : '') + attempt;
+            case 'compile': return word('正在初始化设备识别引擎','Initializing the speech engine');
+            case 'cache': return word('正在读取本机语音缓存','Reading the speech cache');
+            case 'manifest': return word('正在获取语音包目录','Fetching the speech pack file list') + attempt;
+            case 'part': return word('正在下载语音包第 '+p.part+'/'+p.count+' 个文件','Downloading speech file '+p.part+' of '+p.count) + ' · ' + Math.floor(100*p.loaded/p.total) + '%' + attempt;
+            case 'extract': return word('下载完成，正在解压语音包','Download complete. Unpacking the speech files');
+            case 'save': return word('正在保存语音缓存','Saving the speech cache');
+            case 'model': return word('正在载入已解压的语音模型','Opening the unpacked speech model');
+            default: return word('正在准备语音','Preparing speech');
+            }
+        },
         load(onProgress, language='zh') {
-            const english = language.startsWith('en');
-            const manifest = new URL(english ? 'en-us-0.15.json' : 'cn-0.22.json', scriptUrl).href;
-            return new Promise((resolve, reject) => {
-                const model = new Vosk.Model(manifest, -1);
-                const worker = model.worker;
-                let timer;
-                function heartbeat() {
+            const en = language.startsWith('en');
+            const word = (zh, english) => en ? english : zh;
+            const api = this;
+            const manifest = new URL(en ? 'en-us-0.15.json' : 'cn-0.22.json', scriptUrl).href;
+            const unsupported = ['WebAssembly','Worker'].find(name => typeof window[name] === 'undefined');
+            if (unsupported) return Promise.reject(Error(word('当前窗口没有开放 '+unsupported+'，请用微信右上角「…」在浏览器打开，或使用键盘语音。','This window does not support '+unsupported+'. Open the page in a browser or use keyboard dictation.')));
+            return new Promise((resolve,reject) => {
+                let model,timer,settled=false,last={stage:'worker'};
+                const cleanup=()=>{
                     clearTimeout(timer);
-                    timer = setTimeout(() => fail(new Error(english ? 'The speech model download timed out. Check the connection and retry.' : '语音包加载超时，请检查网络并重试')), 90000);
+                    if (!model) return;
+                    model.removeEventListener('load',ready);
+                    model.removeEventListener('error',problem);
+                    model.removeEventListener('progress',progress);
+                    model.worker.removeEventListener('error',problem);
+                };
+                const failure=reason=>{
+                    if(settled)return;
+                    settled=true;cleanup();
+                    if(model)model.worker.terminate();
+                    const network=['runtime','manifest','part'].includes(last.stage);
+                    const place=api.describe(last,language);
+                    const hint=network ? word('请重新检测；如果仍失败，可切换 Wi-Fi 或移动网络。','Retry, or switch Wi-Fi/mobile network.')
+                        : word('请在独立浏览器重试，也可在「手动补录」中使用键盘语音。','Try a standalone browser or keyboard dictation under manual entry.');
+                    const detail=String(reason||'').replace(/[\r\n]+/g,' ').slice(0,160);
+                    reject(Error(place+word('时未完成。',' did not complete. ')+hint+(detail?' ['+detail+']':'')));
+                };
+                const report=status=>{
+                    last=status;clearTimeout(timer);
+                    timer=setTimeout(()=>failure(word('超时','timeout')),120000);
+                    if(onProgress)onProgress(status);
+                };
+                function progress(event){report(event.detail);}
+                function problem(event){failure(event.detail?.error || event.message || word('识别任务中断','speech worker interrupted'));}
+                function ready(event){
+                    if(!event.detail.result){failure('model');return;}
+                    if(settled)return;settled=true;cleanup();resolve(model);
                 }
-                function cleanup() {
-                    clearTimeout(timer);
-                    model.removeEventListener('load', handleLoad);
-                    model.removeEventListener('error', handleModelError);
-                    model.removeEventListener('progress', progress);
-                    worker.removeEventListener('error', handleWorkerError);
-                }
-                function fail(error) {
-                    cleanup();
-                    worker.terminate();
-                    reject(error);
-                }
-                function handleLoad(event) {
-                    if (!event.detail.result) {fail(new Error(english ? 'The English model could not be loaded.' : '无法载入中文语音包'));return;}
-                    cleanup();
-                    resolve(model);
-                }
-                function handleModelError(event) {fail(new Error(event.detail.error || '无法载入中文语音包'));}
-                function handleWorkerError(event) {fail(new Error(event.message || '设备未能启动本地语音识别'));}
-                function progress(event) {
-                    heartbeat();
-                    if (onProgress) onProgress({loaded:event.detail.loaded, total:event.detail.total});
-                }
-                heartbeat();
-                worker.addEventListener('error', handleWorkerError);
-                model.addEventListener('error', handleModelError);
-                model.addEventListener('load', handleLoad);
-                model.addEventListener('progress', progress);
+                report(last);
+                try {model=new Vosk.Model(manifest,-1);} catch(e){failure(e.message);return;}
+                model.addEventListener('load',ready);
+                model.addEventListener('error',problem);
+                model.addEventListener('progress',progress);
+                model.worker.addEventListener('error',problem);
             });
         }
     };

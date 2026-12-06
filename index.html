@@ -1574,7 +1574,7 @@ function classroomMatcher(students){
 
 function rollModal(useVoice){
  const j=job(),speech=window.SpeechRecognition||window.webkitSpeechRecognition;
- const help='<div class="voicebar">'+action('listen','开始听写','mic','btn')+'<div><div class="fine" id="listenStatus" role="status">设备端普通话识别</div><meter hidden id="micMeter" aria-label="麦克风音量" min="0" max="1" value="0"></meter></div></div><details class="micHelp" id="micHelp"><summary>麦克风帮助与其他听写方式</summary><p class="hint">内嵌窗口可能限制录音，可在系统浏览器（如 Safari 或 Chrome）打开。展开「手动补录」也能用手机键盘输入或听写姓名。</p><div class="actions">'+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+'" target="_blank" rel="noopener">在独立窗口打开</a>'+action('copyUrl','复制网址','copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html'+(EN?'?lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+(speech?action('native','使用浏览器听写','mic'):'')+'</div>'+(speech?'<p class="fine">选择浏览器听写时，浏览器可能联网处理语音。</p>':'')+'</details>';
+ const help='<div class="voicebar">'+action('listen','开始听写','mic','btn')+'<div><div class="fine" id="listenStatus" role="status">设备端普通话识别</div><meter hidden id="micMeter" aria-label="麦克风音量" min="0" max="1" value="0"></meter></div></div><details class="micHelp" id="micHelp"><summary>麦克风帮助与其他听写方式</summary><p class="hint">内嵌窗口可能限制录音，可在系统浏览器（如 Safari 或 Chrome）打开。展开「手动补录」也能用手机键盘输入或听写姓名。</p><div class="actions">'+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+'" target="_blank" rel="noopener">在独立窗口打开</a>'+action('copyUrl','复制网址','copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html?v=2'+(EN?'&amp;lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+action('keyboardVoice',L('用键盘听写','Use keyboard dictation'),'keyboard','softbtn','id="keyboardVoice" hidden')+(speech?action('native','使用浏览器听写','mic'):'')+'</div>'+(speech?'<p class="fine">选择浏览器听写时，浏览器可能联网处理语音。</p>':'')+'</details>';
  showModal('roll',useVoice?'语音点名':'文字录入','<p class="hint">'+className()+' · '+esc(j.title)+'</p>'+modeControl()+'<p id="modeHint" class="hint">'+modeHint()+'</p>'+(useVoice?help:'')+(useVoice?'<div id="voiceReview"></div><details class="rawEntry"><summary>手动补录或查看识别原文</summary>':'')+'<label class="label" for="transcript">'+L('补录学生姓名或学号','Enter student names or IDs')+'</label><textarea rows="2" id="transcript" placeholder="'+L('用顿号或空格分隔','Separate names or IDs with commas')+'"></textarea>'+(useVoice?'</details>':'<div id="voiceReview"></div>')+'<div class="dialogActions">'+action('copyDraft',L('复制未交姓名','Copy missing names'),'copy','softbtn','disabled')+action('saveRoll','确认登记','check','btn','disabled')+'</div>','mic');
  voiceSession={useVoice,parse:classroomMatcher(j.students),choices:new Map(),registered:[],weak:[],groups:[]};updateReview();
  if(useVoice)beginListening();else $('#transcript').focus();
@@ -1596,8 +1596,8 @@ let engineLoader=null, deviceModel=null;
 function speechModel(onProgress){
  if(!engineLoader){
   engineLoader=new Promise((resolve,reject)=>{
-   const script=document.createElement('script');script.src='./speech/engine.js';
-   script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('engine'))};document.head.append(script);
+   const script=document.createElement('script');script.src='./speech/engine.js?v=mobile2';
+   script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error(L('语音组件加载失败，请检查连接后重试。','Could not load the speech engine script. Check the connection and retry.')))};document.head.append(script);
   }).catch(e=>{engineLoader=null;throw e});
  }
  return engineLoader.then(()=>{
@@ -1609,6 +1609,7 @@ function micProblem(err){
  const policy=document.permissionsPolicy||document.featurePolicy;
  if(policy?.allowsFeature && policy.allowsFeature('microphone')===false)return '当前内嵌窗口限制了麦克风。请用下方链接在独立浏览器打开，再点「开始点名」。';
  if(!window.isSecureContext)return '此页面需要使用 HTTPS 才能申请麦克风。请打开已发布的安全网址。';
+ if(err?.name==='speechLoad')return err.message;
  switch(err?.name){
  case 'NotAllowedError':case 'SecurityError':return '麦克风权限未开启。请在地址栏的网站设置中允许麦克风，并检查系统是否允许此浏览器录音。内嵌窗口可改用系统浏览器。';
  case 'NotFoundError':case 'DevicesNotFoundError':return '没有找到麦克风。请连接麦克风，或检查系统的录音输入设备。';
@@ -1622,6 +1623,7 @@ function micProblem(err){
 }
 function voiceMessage(msg,issue=false){
  const el=$('#listenStatus');if(el){el.textContent=msg;el.classList.toggle('feedback',issue)}
+ const keyButton=$('#keyboardVoice');if(keyButton)keyButton.hidden=!issue;
  const help=$('#micHelp');if(help)help.open=issue;const fallback=$('.rawEntry');if(issue&&fallback)fallback.open=true;
 }
 function normalizeAsr(text){
@@ -1685,7 +1687,10 @@ async function beginListening(){
   stream=requested;phase='model';
   stream.getAudioTracks().forEach(t=>{t.onended=()=>{if(current())finish('麦克风已断开，请连接后重试。',true)}});
   voiceMessage('麦克风已连接。正在准备设备端普通话识别，首次约需下载 45 MB。');
-  let model;try{model=await speechModel(p=>{if(current()&&phase==='model'&&p?.total)voiceMessage('正在准备普通话语音包 '+Math.floor(100*p.loaded/p.total)+'%，请等到显示「正在听写」再报读。')})}catch{throw fail('model')}
+  let model;
+  try{
+   model=await speechModel(p=>{if(current()&&phase==='model')voiceMessage(window.KejianSpeechModel.describe(p,EN?'en':'zh'))});
+  }catch(error){throw Object.assign(Error(error.message),{name:'speechLoad'})}
   if(!current())return;
   await Promise.race([resume,new Promise(resolve=>setTimeout(resolve,800))]);if(!current())return;
   if(ctx.state!=='running'){throw fail('audio')}
@@ -1848,6 +1853,12 @@ async function previewBackup(file){
 }
 function clickAction(a){
  switch(a){
+ case 'keyboardVoice':{
+  const input=$('#transcript');if(!input||recognition)return;
+  $('.rawEntry').open=true;input.readOnly=false;input.focus();
+  voiceMessage(L('请点手机键盘上的麦克风，说姓名或学号，核对名单后确认登记。','Tap the microphone on your keyboard, dictate names or IDs, then review and save.'));
+  return;
+ }
  case 'copyBatch':return copyGroup();
  case 'copyMerged':return copyGroup(true);
  case 'copyDraft':return clipboardText(copyNamesText(voiceSession?.missingPreview||[]));

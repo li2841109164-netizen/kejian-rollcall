@@ -33,7 +33,7 @@ function stopMic(message){
  el('level').hidden=true;el('level').value=0;el('micButton').textContent=t('重新检测麦克风','Test microphone again');el('micStatus').textContent=message;
 }
 function micResult(s){
- if(s.heard)return t('已检测到麦克风声音，录音已停止。','Microphone input detected. Recording has stopped.');
+ if(s.heard)return t('麦克风测试通过：已检测到麦克风声音，录音已停止。','Microphone input detected. Recording has stopped.');
  if(s.stream)return t('已获得录音权限，但未测到明显声音。请靠近麦克风再试。','Microphone access granted, but no clear signal was detected. Speak closer and retry.');
  return t('检测已停止。','Test stopped.');
 }
@@ -61,7 +61,7 @@ el('micButton').onclick=async()=>{
    for(const x of buffer){const normalized=(x-128)/128;energy+=normalized*normalized}
    const rms=Math.sqrt(energy/buffer.length);el('level').value=Math.min(1,rms*8);
    if(s.context.state==='running'&&rms>0.005)voiced++;else voiced=0;
-   if(voiced>=3&&!s.heard){s.heard=true;el('micStatus').textContent=t('已检测到声音。可以再说一句观察音量，或停止检测。','Sound detected. Speak again to see the level or stop the test.')}
+   if(voiced>=3&&!s.heard){s.heard=true;el('micStatus').textContent=t('麦克风测试通过：已检测到声音。可以停止检测。','Sound detected. Speak again to see the level or stop the test.')}
    s.frame=requestAnimationFrame(sample);
   };
   sample();s.timer=setTimeout(()=>{if(mic===s)stopMic(micResult(s))},12000);
@@ -75,25 +75,27 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)stopMi
 window.addEventListener('pagehide',()=>{if(mic)stopMic(micResult(mic))});
 async function loadEngine(){
  if(window.KejianSpeechModel)return;
- await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./speech/engine.js';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('engine'))};document.head.appendChild(script)});
+ await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./speech/engine.js?v=mobile2';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error(t('识别组件脚本未能下载，请检查当前链接的网络连接。','The speech engine script could not be downloaded. Check the connection.')))};document.head.appendChild(script)});
 }
 el('packButton').onclick=async()=>{
  const button=el('packButton'),bar=el('progress'),status=el('packStatus');button.disabled=true;bar.hidden=false;bar.removeAttribute('value');
- status.textContent=t('正在准备识别器…','Preparing the recognizer…');let model,recognizer;
+ status.textContent=t('正在加载语音组件脚本…','Loading the speech engine script…');let model,recognizer;
  try{
   await loadEngine();
   model=await KejianSpeechModel.load(p=>{
-   if(p&&p.total){bar.max=p.total;bar.value=p.loaded;status.textContent=p.loaded>=p.total?t('文件已就绪，正在启动识别器…','Files ready. Starting the recognizer…'):t('正在载入语音包 ','Loading the speech pack ')+Math.floor(100*p.loaded/p.total)+'%'}
+   status.textContent=KejianSpeechModel.describe(p,en?'en':'zh');
+   if(p.total){bar.max=p.total;bar.value=p.loaded||0}else bar.removeAttribute('value');
   },'zh');
+  status.textContent=t('正在验证普通话识别器…','Checking the Mandarin recognizer…');
   recognizer=new model.KaldiRecognizer(16000,KejianSpeechModel.grammar([{no:'1',name:''}],'zh'));
   await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(Error('recognizer timeout')),15000);
-   recognizer.on('error',()=>{clearTimeout(timer);reject(Error('recognizer'))});
+   const timer=setTimeout(()=>reject(Error(t('模型已载入，但识别器未在规定时间内响应。','The model loaded, but the recognizer did not respond in time.'))),15000);
+   recognizer.on('error',()=>{clearTimeout(timer);reject(Error(t('语音包已载入，但识别器启动失败。','The speech pack loaded, but the recognizer failed to start.')))});
    recognizer.on('result',event=>{if(event.isFlush){clearTimeout(timer);resolve()}});
    recognizer.acceptWaveformFloat(new Float32Array(3200),16000);recognizer.retrieveFinalResult();
   });
   status.textContent=t('普通话语音包已就绪，识别器测试通过。','Mandarin speech pack ready. The recognizer passed its test.');
- }catch(e){status.textContent=t('载入未完成。请确认网络和手机可用空间，再点检测重试。','Loading did not complete. Check your connection and free storage, then retry.')}
+ }catch(e){status.textContent=e.message||String(e)}
  finally{if(recognizer)recognizer.remove();if(model)model.terminate();bar.hidden=true;button.disabled=false}
 };
 </script></body></html>
