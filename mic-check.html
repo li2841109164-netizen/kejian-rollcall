@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#254d3c"><title>课笺 · 手机语音自测</title>
+<style>
+*{box-sizing:border-box}html{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f7f1;color:#1b3027}body{max-width:36rem;margin:0 auto;padding:1.2rem 1rem 2rem;padding-bottom:calc(2rem + env(safe-area-inset-bottom))}header{display:flex;align-items:center;justify-content:space-between}header a,footer a{color:#275c45;font-weight:650;text-underline-offset:.2em;padding:.6rem 0}h1{font-size:1.8rem;margin:1.2rem 0 .4rem}p{line-height:1.55;margin:.45rem 0}.sub{color:#4d6256}section{background:white;border:1px solid #d4dfd3;border-radius:1rem;padding:1.1rem;margin:1rem 0}h2{font-size:1.12rem;margin:0 0 .45rem}button{display:block;font:inherit;font-weight:650;background:#28553e;color:white;border:0;border-radius:.6rem;min-height:46px;padding:.65rem 1.1rem;margin:.85rem 0 .5rem;cursor:pointer}button:disabled{background:#566a5c}button:focus-visible,a:focus-visible{outline:3px solid #5683c3;outline-offset:2px}meter,progress{display:block;width:100%;height:.9rem;accent-color:#357857;margin-top:.5rem}[hidden]{display:none!important}.status{color:#324e3d;overflow-wrap:anywhere;font-size:.95rem}footer{margin-top:1.25rem}
+</style></head>
+<body>
+<header><strong>课笺 · Kejian</strong><a id="language" href="?lang=en">English</a></header>
+<main><h1 id="heading">手机语音自测</h1><p class="sub" id="intro">无需导入班级名单。两项可以分别测试。</p>
+<section><h2 id="micTitle">麦克风</h2><p id="micHint">允许录音后说「一号、二号」，观察音量。测试会自动结束。</p>
+<button id="micButton" type="button">检测麦克风</button><meter id="level" min="0" max="1" value="0" aria-label="输入音量" hidden></meter><p class="status" id="micStatus" role="status"></p></section>
+<section><h2 id="packTitle">普通话语音包</h2><p id="packHint">首次约 44 MB。已缓存时会直接检查识别器能否启动。</p>
+<button id="packButton" type="button">检测普通话语音包</button><progress id="progress" aria-label="载入进度" hidden></progress><p class="status" id="packStatus" role="status"></p></section></main>
+<footer><a id="back" href="./?lang=zh">进入作业登记 →</a></footer>
+<script>
+'use strict';
+const en=new URL(location.href).searchParams.get('lang')==='en';
+const t=(zh,english)=>en?english:zh;
+const el=id=>document.getElementById(id);
+if(en){
+ document.documentElement.lang='en';document.title='Kejian · Mobile voice check';
+ const labels={heading:'Mobile voice check',intro:'Test either item without importing a class.',micTitle:'Microphone',micHint:'Allow microphone access and say “one, two”. Watch the input level. Recording stops automatically.',micButton:'Test microphone',packTitle:'Mandarin speech pack',packHint:'The first download is about 44 MB. If it is already cached, the test checks that the recognizer starts.',packButton:'Test Mandarin speech pack',back:'Open assignments →',language:'简体中文'};
+ for(const [id,label] of Object.entries(labels))el(id).textContent=label;
+ el('language').href='?lang=zh';el('back').href='./?lang=en';el('level').setAttribute('aria-label','Input volume');el('progress').setAttribute('aria-label','Loading progress');
+}
+let mic=null;
+function stopMic(message){
+ const s=mic;if(!s)return;mic=null;clearTimeout(s.timer);cancelAnimationFrame(s.frame);
+ if(s.stream)for(const track of s.stream.getTracks()){track.onended=null;track.stop()}
+ if(s.context&&s.context.state!=='closed')s.context.close().catch(()=>{});
+ el('level').hidden=true;el('level').value=0;el('micButton').textContent=t('重新检测麦克风','Test microphone again');el('micStatus').textContent=message;
+}
+function micResult(s){
+ if(s.heard)return t('已检测到麦克风声音，录音已停止。','Microphone input detected. Recording has stopped.');
+ if(s.stream)return t('已获得录音权限，但未测到明显声音。请靠近麦克风再试。','Microphone access granted, but no clear signal was detected. Speak closer and retry.');
+ return t('检测已停止。','Test stopped.');
+}
+const browserHelp=t('微信中可点右上角「…」→「在浏览器打开」后重试。','In WeChat, tap the top-right menu and open the link in your browser.');
+el('micButton').onclick=async()=>{
+ if(mic){stopMic(micResult(mic));return}
+ const s={context:null,stream:null,heard:false,frame:0,timer:0};mic=s;
+ el('micButton').textContent=t('停止检测','Stop test');
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!Audio){stopMic(t('当前窗口未开放录音。','Recording is unavailable in this window. ')+browserHelp);return}
+  el('micStatus').textContent=t('等待麦克风权限。请在弹窗中选择允许。','Waiting for microphone permission. Choose Allow when prompted.');
+  s.context=new Audio();s.context.resume().catch(()=>{});
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false});
+  if(mic!==s){stream.getTracks().forEach(track=>track.stop());return}
+  s.stream=stream;
+  for(const track of stream.getAudioTracks())track.onended=()=>{if(mic===s)stopMic(t('麦克风已断开，请重试。','The microphone disconnected. Please retry.'))};
+  const input=s.context.createMediaStreamSource(stream),analyser=s.context.createAnalyser(),mute=s.context.createGain();
+  mute.gain.value=0;input.connect(analyser);analyser.connect(mute);mute.connect(s.context.destination);
+  analyser.fftSize=1024;const buffer=new Uint8Array(analyser.fftSize);let voiced=0;
+  el('level').hidden=false;el('micStatus').textContent=t('已获得录音权限。请对着手机说「一号、二号」。','Microphone access granted. Speak into your phone.');
+  const sample=()=>{
+   if(mic!==s)return;
+   analyser.getByteTimeDomainData(buffer);let energy=0;
+   for(const x of buffer){const normalized=(x-128)/128;energy+=normalized*normalized}
+   const rms=Math.sqrt(energy/buffer.length);el('level').value=Math.min(1,rms*8);
+   if(s.context.state==='running'&&rms>0.005)voiced++;else voiced=0;
+   if(voiced>=3&&!s.heard){s.heard=true;el('micStatus').textContent=t('已检测到声音。可以再说一句观察音量，或停止检测。','Sound detected. Speak again to see the level or stop the test.')}
+   s.frame=requestAnimationFrame(sample);
+  };
+  sample();s.timer=setTimeout(()=>{if(mic===s)stopMic(micResult(s))},12000);
+ }catch(e){
+  if(mic!==s)return;
+  const message=e.name==='NotAllowedError'||e.name==='SecurityError'?t('录音权限未开启，请检查系统和微信的麦克风权限。','Microphone permission was denied. Check system and WeChat permissions. '):e.name==='NotFoundError'?t('没有找到可用的麦克风。','No microphone was found. '):t('麦克风无法启动，请关闭占用录音的应用后重试。','Could not start recording. Close other apps using the microphone and retry. ');
+  stopMic(message+browserHelp);
+ }
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)stopMic(micResult(mic))});
+window.addEventListener('pagehide',()=>{if(mic)stopMic(micResult(mic))});
+async function loadEngine(){
+ if(window.KejianSpeechModel)return;
+ await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./speech/engine.js';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('engine'))};document.head.appendChild(script)});
+}
+el('packButton').onclick=async()=>{
+ const button=el('packButton'),bar=el('progress'),status=el('packStatus');button.disabled=true;bar.hidden=false;bar.removeAttribute('value');
+ status.textContent=t('正在准备识别器…','Preparing the recognizer…');let model,recognizer;
+ try{
+  await loadEngine();
+  model=await KejianSpeechModel.load(p=>{
+   if(p&&p.total){bar.max=p.total;bar.value=p.loaded;status.textContent=p.loaded>=p.total?t('文件已就绪，正在启动识别器…','Files ready. Starting the recognizer…'):t('正在载入语音包 ','Loading the speech pack ')+Math.floor(100*p.loaded/p.total)+'%'}
+  },'zh');
+  recognizer=new model.KaldiRecognizer(16000,KejianSpeechModel.grammar([{no:'1',name:''}],'zh'));
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('recognizer timeout')),15000);
+   recognizer.on('error',()=>{clearTimeout(timer);reject(Error('recognizer'))});
+   recognizer.on('result',event=>{if(event.isFlush){clearTimeout(timer);resolve()}});
+   recognizer.acceptWaveformFloat(new Float32Array(3200),16000);recognizer.retrieveFinalResult();
+  });
+  status.textContent=t('普通话语音包已就绪，识别器测试通过。','Mandarin speech pack ready. The recognizer passed its test.');
+ }catch(e){status.textContent=t('载入未完成。请确认网络和手机可用空间，再点检测重试。','Loading did not complete. Check your connection and free storage, then retry.')}
+ finally{if(recognizer)recognizer.remove();if(model)model.terminate();bar.hidden=true;button.disabled=false}
+};
+</script></body></html>
