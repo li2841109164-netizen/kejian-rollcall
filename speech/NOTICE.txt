@@ -1,0 +1,24 @@
+Offline speech recognition resources for Kejian
+
+Vosk Chinese model vosk-model-small-cn-0.22, Alpha Cephei.
+Model catalogue and license: https://alphacephei.com/vosk/models (Apache License 2.0).
+Model was repackaged into six parts for static distribution. Acoustic and decoder data are unmodified.
+
+vosk-browser 0.0.8 by Ciaran O'Reilly and contributors (Apache License 2.0)
+https://github.com/ccoreilly/vosk-browser
+Vosk API / WASM by Alpha Cephei, based on Kaldi (Apache License 2.0)
+https://github.com/alphacep/vosk-api
+See LICENSE-apache.txt. Bundled UUID utility: see LICENSE-uuid.txt.
+Original copyright notices appear in engine.js and kaldi-worker.js.
+
+Kejian browser integration changes: a same-origin external worker, streaming
+multi-part model loading, progress and failure reporting, memory-only fallback
+when the persistent cache is inaccessible, and a tagged final flush event.
+The decoder suppresses dictionary/utterance debug logging and includes a
+classroom-dependent phrase grammar with unassigned school numbers.
+
+Vosk English model vosk-model-small-en-us-0.15, Alpha Cephei (Apache License 2.0).
+Model catalogue: https://alphacephei.com/vosk/models
+Source archive: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+Acoustic and decoder data are unmodified. This distribution repackages the archive
+into five fragments and adds English roster grammar and separate device caches.
