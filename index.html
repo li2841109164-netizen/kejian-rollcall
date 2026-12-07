@@ -33,6 +33,7 @@ dialog:not([open]){display:none}
 dialog+.backdrop,._dialog_overlay{position:fixed;top:0;right:0;bottom:0;left:0}
 dialog+.backdrop{background:#1e30284f}
 dialog[open]{overflow-y:auto}
+.wechatSteps{margin:.45rem 0 .6rem;padding-inline-start:1.45rem;line-height:1.55}.wechatSteps li+li{margin-top:.3rem}#wechatHelp .fine{margin:0 0 .8rem}.importTabs{max-width:100%;flex-wrap:wrap}.importTabs button{min-height:44px}
 </style></head>
 <body><svg aria-hidden="true" class="sprite"><symbol id="i-notebook-pen" viewBox="0 0 24 24">
   <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
@@ -1721,21 +1722,52 @@ async function beginListening(){
  }catch(err){if(current())finish(micProblem(err),true)}
 }
 
+function wechatRosterHelp(){
+ const ua=navigator.userAgent;
+ const iphone=/iPad|iPhone|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const android=/Android/i.test(ua);
+ const steps=iphone?[
+  L('在微信聊天中打开名单文件，点右上角「···」。','Open the roster in its WeChat conversation and tap the top-right menu (···).'),
+  L('点「用其他应用打开」→「存储到“文件”」，记住保存位置。','Choose “Open in Other Apps”, then “Save to Files”. Note the folder you choose.'),
+  L('回到课笺，点下方按钮，在「最近项目」或「浏览」中选刚保存的文件。','Return here, tap the button below and select the saved file in Recents or Browse.')
+ ]:android?[
+  L('在微信聊天中打开名单，点「···」，选择「保存到手机」或通过「用其他应用打开」另存到下载目录。','Open the roster in WeChat, tap the menu (···) and save it to your phone. You can also use “Open with” to save a copy in Downloads.'),
+  L('回到课笺，点下方按钮，从「最近」或刚保存的文件夹选择名单。','Return here, tap the button below and select the roster from Recent or the folder where you saved it.')
+ ]:[
+  L('在微信聊天中将名单文件另存到设备上。','Save the roster from your WeChat conversation to this device.'),
+  L('回到课笺，点下方按钮，选择刚保存的文件。','Return here, tap the button below and choose the saved file.')
+ ];
+ return '<div id="wechatHelp" hidden><ol class="wechatSteps">'+steps.map(step=>'<li>'+step+'</li>').join('')+'</ol>'+
+  '<p class="fine">'+L('网页版使用系统文件选择器。若群里发的是文字名单，可复制后选择「粘贴名单」。','The website opens your device’s file picker. For names sent as a chat message, copy them and choose Paste.')+'</p></div>';
+}
 function rosterImport(create=false){
  const creating=create||!activeClass;
  const nameField=creating?'<label class="label" for="classLabel">'+L('班级名称','Class name')+'</label><input id="classLabel" class="field" maxlength="50" placeholder="'+L('例如：三年级一班','e.g. Grade 3, Room A')+'">':'<p class="hint">'+className()+' · '+roster().length+L(' 人',' students')+'</p>';
- const file='<div id="fileSource"><label class="fileChoose">'+icon('upload')+'<span>'+L('从设备选文件','Choose a file')+'</span><input id="rosterFile" type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain"></label><p class="hint" id="fileName">'+L('支持 Excel (.xlsx)、CSV 和文本。手机可从「文件」或下载目录选择。','Choose an Excel (.xlsx), CSV or text file from Files or Downloads.')+'</p></div>';
+ const file='<div id="fileSource">'+wechatRosterHelp()+'<label class="fileChoose">'+icon('upload')+'<span id="rosterFileLabel">'+L('从设备选文件','Choose a file')+'</span><input id="rosterFile" type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain"></label><p class="hint" id="fileName">'+L('支持 Excel (.xlsx)、CSV 和文本。手机可从「文件」或下载目录选择。','Choose an Excel (.xlsx), CSV or text file from Files or Downloads.')+'</p></div>';
  const paste='<div id="pasteSource" hidden><label class="label" for="pasteRoster">'+L('粘贴姓名或表格','Paste names or spreadsheet rows')+'</label><textarea rows="4" id="pasteRoster" placeholder="'+L('1　张小明&#10;2　李欣','1&#9;Alice Brown&#10;2&#9;Ben Carter')+'"></textarea>'+action('parsePaste',L('预览名单','Preview roster'),'list-checks')+'</div>';
- showModal('import',creating?L('导入新班级','Import a class'):L('更新班级名单','Update roster'),nameField+'<div class="importTabs" role="group" aria-label="'+L('导入方式','Import method')+'">'+action('fileSource',L('选择文件','File'),null,'active','aria-pressed="true"')+action('pasteSource',L('粘贴名单','Paste'),null,'','aria-pressed="false"')+'</div>'+file+paste+'<p class="fine">'+L('支持「学号、姓名」或仅姓名（每行一人）。有原学号时请保留。','Use Student ID and Name columns, or one name per line. Include existing IDs when available.')+'</p><div id="sheetPick"></div><div id="importResult" aria-live="polite"></div><div class="dialogActions">'+action('close',L('取消','Cancel'),null)+action('applyRoster',creating?L('创建班级','Create class'):L('确认更新','Update roster'),'check','btn','disabled')+'</div>','users-round');
+ showModal('import',creating?L('导入新班级','Import a class'):L('更新班级名单','Update roster'),nameField+'<div class="importTabs" role="group" aria-label="'+L('导入方式','Import method')+'">'+action('fileSource',L('选择文件','File'),null,'active','aria-pressed="true"')+action('wechatSource',L('微信文件','WeChat'),null,'','aria-pressed="false"')+action('pasteSource',L('粘贴名单','Paste'),null,'','aria-pressed="false"')+'</div>'+file+paste+'<p class="fine">'+L('支持「学号、姓名」或仅姓名（每行一人）。有原学号时请保留。','Use Student ID and Name columns, or one name per line. Include existing IDs when available.')+'</p><div id="sheetPick"></div><div id="importResult" aria-live="polite"></div><div class="dialogActions">'+action('close',L('取消','Cancel'),null)+action('applyRoster',creating?L('创建班级','Create class'):L('确认更新','Update roster'),'check','btn','disabled')+'</div>','users-round');
+ if(/MicroMessenger/i.test(navigator.userAgent))useImportSource('wechatSource');
 }
 function clearImport(){
  importDraft=null;$('#sheetPick').textContent='';$('#importResult').textContent='';$('[data-act="applyRoster"]').disabled=true;
 }
 function useImportSource(mode){
- clearImport();const paste=mode==='pasteSource';
- $('#fileSource').hidden=paste;$('#pasteSource').hidden=!paste;
- for(const b of $$('.importTabs button')){const selected=b.dataset.act===mode;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected))}
- if(paste)$('#pasteRoster').focus();else if($('#rosterFile').files[0])readRosterFile($('#rosterFile').files[0]);
+ const paste=mode==='pasteSource',wechat=mode==='wechatSource';
+ const switchingToText=paste!==$('#fileSource').hidden;
+ $('#fileSource').hidden=paste;
+ $('#pasteSource').hidden=!paste;
+ $('#wechatHelp').hidden=!wechat;
+ $('#rosterFileLabel').textContent=wechat?L('选择已保存的微信文件','Choose saved WeChat file'):L('从设备选文件','Choose a file');
+ for(const b of $$('.importTabs button')){
+  const selected=b.dataset.act===mode;
+  b.classList.toggle('active',selected);
+  b.setAttribute('aria-pressed',String(selected));
+ }
+ if(switchingToText){
+  clearImport();
+  if(!paste&&$('#rosterFile').files[0])readRosterFile($('#rosterFile').files[0]);
+ }
+ if(paste)$('#pasteRoster').focus();
 }
 const xmlDoc=(zip,path)=>{const bytes=zip[path];if(!bytes)throw Error(L('缺少 Excel 工作表数据。','The workbook is missing a worksheet.'));const doc=new DOMParser().parseFromString(fflate.strFromU8(bytes),'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error(L('工作表格式无法读取。','This worksheet cannot be read.'));return doc};
 const tags=(node,tag)=>Array.from(node.getElementsByTagNameNS('*',tag));
@@ -1819,10 +1851,19 @@ function parsePaste(){
  try{const sheet=parseTable(splitTextTable($('#pasteRoster').value),L('粘贴名单','Pasted roster'));if(sheet)session.sheets=[sheet];presentImport(session)}
  catch(e){$('#importResult').textContent=e.message}
 }
+function rosterBytes(file){
+ if(typeof file.arrayBuffer==='function')return file.arrayBuffer();
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(Error(L('无法读取文件，请重新选择。','Could not read the file. Please select it again.')));
+  reader.readAsArrayBuffer(file);
+ });
+}
 async function readRosterFile(file){
  clearImport();const session={sheets:[],index:0};importDraft=session;$('#fileName').textContent=file.name;$('#importResult').textContent=L('正在读取名单…','Reading roster…');
  try{if(file.size>12e6)throw Error(L('文件超过 12 MB，请仅保留所需工作表。','The file exceeds 12 MB. Export only the roster sheet.'));
-  const ext=file.name.split('.').pop().toLowerCase(),bytes=await file.arrayBuffer();if(importDraft!==session)return;
+  const ext=file.name.split('.').pop().toLowerCase(),bytes=await rosterBytes(file);if(importDraft!==session)return;
   if(ext==='xlsx')session.sheets=readSheets(bytes);
   else if(['csv','tsv','txt'].includes(ext)){const sheet=parseTable(splitTextTable(decodeText(bytes),ext),file.name);if(sheet)session.sheets=[sheet]}
   else throw Error(L('请选择 .xlsx、.csv、.tsv 或 .txt 文件。','Choose an .xlsx, .csv, .tsv or .txt file.'));
@@ -1866,7 +1907,7 @@ function clickAction(a){
  case 'copyBatch':return copyGroup();
  case 'copyMerged':return copyGroup(true);
  case 'copyDraft':return clipboardText(copyNamesText(voiceSession?.missingPreview||[]));
- case 'fileSource':case 'pasteSource':return useImportSource(a);
+ case 'fileSource':case 'wechatSource':case 'pasteSource':return useImportSource(a);
  case 'parsePaste':return parsePaste();
  case 'newJob':return newJob();
  case 'close':return closeDialog();

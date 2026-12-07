@@ -153,6 +153,10 @@ function transfer(base, block, signal, progress, nonce) {
     });
 }
 function fastest(block, report, retry) {
+    // Use the local host for every speech request on independently hosted deployments.
+    if(assetBase.hostname!=='li2841109164-netizen.github.io'){
+        return transfer(assetBase,block,new AbortController().signal,n=>report(n,false),retry);
+    }
     return new Promise((resolve,reject)=>{
         const first=preferMirror?1:0;
         const controllers=[new AbortController(),new AbortController()];
