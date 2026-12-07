@@ -4,6 +4,8 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#254d3c"><title>课笺 · 手机语音自测</title>
 <style>
+#offlineFile{display:block;max-width:100%;padding:.65rem 0;font:inherit}#fileLabel{display:block;margin-top:1rem}#downloadPack{color:#275c45}
+
 *{box-sizing:border-box}html{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f7f1;color:#1b3027}body{max-width:36rem;margin:0 auto;padding:1.2rem 1rem 2rem;padding-bottom:calc(2rem + env(safe-area-inset-bottom))}header{display:flex;align-items:center;justify-content:space-between}header a,footer a{color:#275c45;font-weight:650;text-underline-offset:.2em;padding:.6rem 0}h1{font-size:1.8rem;margin:1.2rem 0 .4rem}p{line-height:1.55;margin:.45rem 0}.sub{color:#4d6256}section{background:white;border:1px solid #d4dfd3;border-radius:1rem;padding:1.1rem;margin:1rem 0}h2{font-size:1.12rem;margin:0 0 .45rem}button{display:block;font:inherit;font-weight:650;background:#28553e;color:white;border:0;border-radius:.6rem;min-height:46px;padding:.65rem 1.1rem;margin:.85rem 0 .5rem;cursor:pointer}button:disabled{background:#566a5c}button:focus-visible,a:focus-visible{outline:3px solid #5683c3;outline-offset:2px}meter,progress{display:block;width:100%;height:.9rem;accent-color:#357857;margin-top:.5rem}[hidden]{display:none!important}.status{color:#324e3d;overflow-wrap:anywhere;font-size:.95rem}footer{margin-top:1.25rem}
 </style></head>
 <body>
@@ -12,7 +14,7 @@
 <section><h2 id="micTitle">麦克风</h2><p id="micHint">允许录音后说「一号、二号」，观察音量。测试会自动结束。</p>
 <button id="micButton" type="button">检测麦克风</button><meter id="level" min="0" max="1" value="0" aria-label="输入音量" hidden></meter><p class="status" id="micStatus" role="status"></p></section>
 <section><h2 id="packTitle">普通话语音包</h2><p id="packHint">首次约 44 MB。已缓存时会直接检查识别器能否启动。</p>
-<button id="packButton" type="button">检测普通话语音包</button><progress id="progress" aria-label="载入进度" hidden></progress><p class="status" id="packStatus" role="status"></p></section></main>
+<button id="packButton" type="button">检测普通话语音包</button><progress id="progress" aria-label="载入进度" hidden></progress><p class="status" id="packStatus" role="status"></p></section><section><h2 id="offlineTitle">从手机导入离线包</h2><p id="offlineHint">网络慢时，可将普通话 ZIP 存到 iPhone「文件」，再直接选择它，无需解压。</p><p><a id="downloadPack" href="https://li2841109164-netizen.github.io/kejian-rollcall/downloads/kejian-mandarin-offline-v1.zip" download>下载普通话离线包（45 MB）</a></p><label id="fileLabel" for="offlineFile">选择已保存的 ZIP 文件</label><input id="offlineFile" type="file" accept=".zip,application/zip,application/x-zip-compressed"></section></main>
 <footer><a id="back" href="./?lang=zh">进入作业登记 →</a></footer>
 <script>
 'use strict';
@@ -21,7 +23,7 @@ const t=(zh,english)=>en?english:zh;
 const el=id=>document.getElementById(id);
 if(en){
  document.documentElement.lang='en';document.title='Kejian · Mobile voice check';
- const labels={heading:'Mobile voice check',intro:'Test either item without importing a class.',micTitle:'Microphone',micHint:'Allow microphone access and say “one, two”. Watch the input level. Recording stops automatically.',micButton:'Test microphone',packTitle:'Mandarin speech pack',packHint:'The first download is about 44 MB. If it is already cached, the test checks that the recognizer starts.',packButton:'Test Mandarin speech pack',back:'Open assignments →',language:'简体中文'};
+ const labels={offlineTitle:'Import from your phone',offlineHint:'On a slow connection, save the Mandarin ZIP to Files and select it here without extracting it.',downloadPack:'Download Mandarin offline pack (45 MB)',fileLabel:'Choose the saved ZIP file',heading:'Mobile voice check',intro:'Test either item without importing a class.',micTitle:'Microphone',micHint:'Allow microphone access and say “one, two”. Watch the input level. Recording stops automatically.',micButton:'Test microphone',packTitle:'Mandarin speech pack',packHint:'The first download is about 44 MB. If it is already cached, the test checks that the recognizer starts.',packButton:'Test Mandarin speech pack',back:'Open assignments →',language:'简体中文'};
  for(const [id,label] of Object.entries(labels))el(id).textContent=label;
  el('language').href='?lang=zh';el('back').href='./?lang=en';el('level').setAttribute('aria-label','Input volume');el('progress').setAttribute('aria-label','Loading progress');
 }
@@ -75,17 +77,24 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)stopMi
 window.addEventListener('pagehide',()=>{if(mic)stopMic(micResult(mic))});
 async function loadEngine(){
  if(window.KejianSpeechModel)return;
- await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./speech/engine.js?v=mobile2';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error(t('识别组件脚本未能下载，请检查当前链接的网络连接。','The speech engine script could not be downloaded. Check the connection.')))};document.head.appendChild(script)});
+ await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./speech/engine.js?v=mobile3';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error(t('识别组件脚本未能下载，请检查当前链接的网络连接。','The speech engine script could not be downloaded. Check the connection.')))};document.head.appendChild(script)});
 }
-el('packButton').onclick=async()=>{
- const button=el('packButton'),bar=el('progress'),status=el('packStatus');button.disabled=true;bar.hidden=false;bar.removeAttribute('value');
+let request=null;
+el('packButton').onclick=()=>{if(request){request.abort();request=null;el('progress').hidden=true;el('packButton').textContent=t('继续检测','Resume test');el('packStatus').textContent=t('已暂停。再次检测会复用已保存的分块。','Paused. Saved blocks will be reused.');return;}testPack(null)};
+el('offlineFile').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)testPack(file)};
+async function testPack(file){
+ if(request)request.abort();
+ const owner=new AbortController();request=owner;
+ const current=()=>request===owner&&!owner.signal.aborted;
+ const button=el('packButton'),bar=el('progress'),status=el('packStatus');button.textContent=t('暂停检测','Pause test');bar.hidden=false;bar.removeAttribute('value');
  status.textContent=t('正在加载语音组件脚本…','Loading the speech engine script…');let model,recognizer;
  try{
   await loadEngine();
   model=await KejianSpeechModel.load(p=>{
-   status.textContent=KejianSpeechModel.describe(p,en?'en':'zh');
+   if(!current())return;status.textContent=KejianSpeechModel.describe(p,en?'en':'zh');
    if(p.total){bar.max=p.total;bar.value=p.loaded||0}else bar.removeAttribute('value');
-  },'zh');
+  },'zh',{file,signal:owner.signal});
+  if(!current())return;
   status.textContent=t('正在验证普通话识别器…','Checking the Mandarin recognizer…');
   recognizer=new model.KaldiRecognizer(16000,KejianSpeechModel.grammar([{no:'1',name:''}],'zh'));
   await new Promise((resolve,reject)=>{
@@ -94,8 +103,9 @@ el('packButton').onclick=async()=>{
    recognizer.on('result',event=>{if(event.isFlush){clearTimeout(timer);resolve()}});
    recognizer.acceptWaveformFloat(new Float32Array(3200),16000);recognizer.retrieveFinalResult();
   });
-  status.textContent=t('普通话语音包已就绪，识别器测试通过。','Mandarin speech pack ready. The recognizer passed its test.');
- }catch(e){status.textContent=e.message||String(e)}
- finally{if(recognizer)recognizer.remove();if(model)model.terminate();bar.hidden=true;button.disabled=false}
-};
+  if(!current())return;status.textContent=t('普通话语音包已就绪，识别器测试通过。','Mandarin speech pack ready. The recognizer passed its test.');
+  if(file)status.textContent+=model.offlineSaved?t(' 已保存，可进入作业登记。',' Saved on this device for assignments.'):t(' 当前窗口限制保存。在作业登记的麦克风帮助里可以选择同一个 ZIP。',' Storage is restricted. Select the same ZIP in the assignment microphone help.');
+ }catch(e){if(request===owner)status.textContent=owner.signal.aborted?t('已暂停。再次检测会复用已保存的分块。','Paused. Saved blocks can be reused when you resume.'):e.message||String(e)}
+ finally{if(recognizer)recognizer.remove();if(model)model.terminate();if(request===owner){bar.hidden=true;button.textContent=t('检测普通话语音包','Test Mandarin speech pack');request=null}}
+}
 </script></body></html>

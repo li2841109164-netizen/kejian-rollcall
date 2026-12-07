@@ -24,3 +24,5 @@ Acoustic and decoder data are unmodified. This distribution repackages the archi
 into five fragments and adds English roster grammar and separate device caches.
 
 Mobile loader: the original Vosk WebAssembly binary is delivered as kaldi-runtime.wasm. The worker reads verified-length parts, retries failed transfers, and supports temporary memory when the browser cache is unavailable.
+
+Mobile distribution adds resumable SHA-256-verified transfers and a gzip-compressed copy of the unmodified engine. The gzip decoder is fflate, MIT license included in kaldi-worker.js.

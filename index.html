@@ -1574,7 +1574,7 @@ function classroomMatcher(students){
 
 function rollModal(useVoice){
  const j=job(),speech=window.SpeechRecognition||window.webkitSpeechRecognition;
- const help='<div class="voicebar">'+action('listen','开始听写','mic','btn')+'<div><div class="fine" id="listenStatus" role="status">设备端普通话识别</div><meter hidden id="micMeter" aria-label="麦克风音量" min="0" max="1" value="0"></meter></div></div><details class="micHelp" id="micHelp"><summary>麦克风帮助与其他听写方式</summary><p class="hint">内嵌窗口可能限制录音，可在系统浏览器（如 Safari 或 Chrome）打开。展开「手动补录」也能用手机键盘输入或听写姓名。</p><div class="actions">'+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+'" target="_blank" rel="noopener">在独立窗口打开</a>'+action('copyUrl','复制网址','copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html?v=2'+(EN?'&amp;lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+action('keyboardVoice',L('用键盘听写','Use keyboard dictation'),'keyboard','softbtn','id="keyboardVoice" hidden')+(speech?action('native','使用浏览器听写','mic'):'')+'</div>'+(speech?'<p class="fine">选择浏览器听写时，浏览器可能联网处理语音。</p>':'')+'</details>';
+ const help='<div class="voicebar">'+action('listen','开始听写','mic','btn')+'<div><div class="fine" id="listenStatus" role="status">设备端普通话识别</div><meter hidden id="micMeter" aria-label="麦克风音量" min="0" max="1" value="0"></meter></div></div><details class="micHelp" id="micHelp"><summary>麦克风帮助与其他听写方式</summary><p class="hint">内嵌窗口可能限制录音，可在系统浏览器（如 Safari 或 Chrome）打开。展开「手动补录」也能用手机键盘输入或听写姓名。</p><div class="actions">'+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+'" target="_blank" rel="noopener">在独立窗口打开</a>'+action('copyUrl','复制网址','copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html?v=3'+(EN?'&amp;lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+action('keyboardVoice',L('用键盘听写','Use keyboard dictation'),'keyboard','softbtn','id="keyboardVoice" hidden')+(speech?action('native','使用浏览器听写','mic'):'')+'</div>'+(!EN?'<label class="fine" for="speechFile">网络慢时，可选手机里已保存的普通话离线 ZIP</label><input class="field" type="file" id="speechFile" accept=".zip,application/zip,application/x-zip-compressed">':'')+(speech?'<p class="fine">选择浏览器听写时，浏览器可能联网处理语音。</p>':'')+'</details>';
  showModal('roll',useVoice?'语音点名':'文字录入','<p class="hint">'+className()+' · '+esc(j.title)+'</p>'+modeControl()+'<p id="modeHint" class="hint">'+modeHint()+'</p>'+(useVoice?help:'')+(useVoice?'<div id="voiceReview"></div><details class="rawEntry"><summary>手动补录或查看识别原文</summary>':'')+'<label class="label" for="transcript">'+L('补录学生姓名或学号','Enter student names or IDs')+'</label><textarea rows="2" id="transcript" placeholder="'+L('用顿号或空格分隔','Separate names or IDs with commas')+'"></textarea>'+(useVoice?'</details>':'<div id="voiceReview"></div>')+'<div class="dialogActions">'+action('copyDraft',L('复制未交姓名','Copy missing names'),'copy','softbtn','disabled')+action('saveRoll','确认登记','check','btn','disabled')+'</div>','mic');
  voiceSession={useVoice,parse:classroomMatcher(j.students),choices:new Map(),registered:[],weak:[],groups:[]};updateReview();
  if(useVoice)beginListening();else $('#transcript').focus();
@@ -1592,18 +1592,22 @@ function beginNative(){
  rec.onstart=()=>{if(recognition===rec)voiceMessage('浏览器正在听写，结束后点「停止听写」。')};
  try{rec.start();button.innerHTML=icon('square')+'停止听写';voiceMessage('正在启动浏览器听写…');updateReview()}catch{failed=true;status.textContent='无法启动麦克风，可使用键盘听写或文字录入。';reset()}
 }
-let engineLoader=null, deviceModel=null;
+let engineLoader=null, deviceModel=null, loadController=null, localSpeechFile=null;
+function cancelSpeechLoad(){if(loadController){loadController.abort();loadController=null;deviceModel=null}}
 function speechModel(onProgress){
+ if(deviceModel)return deviceModel;
+ const owner=new AbortController();loadController=owner;
  if(!engineLoader){
   engineLoader=new Promise((resolve,reject)=>{
-   const script=document.createElement('script');script.src='./speech/engine.js?v=mobile2';
-   script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error(L('语音组件加载失败，请检查连接后重试。','Could not load the speech engine script. Check the connection and retry.')))};document.head.append(script);
+   const script=document.createElement('script');script.src='./speech/engine.js?v=mobile3';
+   script.onload=resolve;script.onerror=()=>{script.remove();reject(Error(L('语音组件脚本未能加载，请检查网络后重试。','Could not load the speech script. Check the connection and retry.')))};document.head.append(script);
   }).catch(e=>{engineLoader=null;throw e});
  }
- return engineLoader.then(()=>{
-  if(!deviceModel)deviceModel=window.KejianSpeechModel.load(onProgress,EN?'en':'zh').catch(e=>{deviceModel=null;throw e});
-  return deviceModel;
- });
+ deviceModel=engineLoader.then(()=>window.KejianSpeechModel.load(onProgress,EN?'en':'zh',{file:localSpeechFile,signal:owner.signal})).then(model=>{
+  if(loadController===owner)loadController=null;
+  return model;
+ }).catch(e=>{if(loadController===owner){loadController=null;deviceModel=null}throw e});
+ return deviceModel;
 }
 function micProblem(err){
  const policy=document.permissionsPolicy||document.featurePolicy;
@@ -1664,10 +1668,10 @@ async function beginListening(){
   button.innerHTML=icon('mic')+(issue?'重试麦克风':'继续听写');button.disabled=false;voiceMessage(message,issue);updateReview();
  }
  const control={
-  abort(){release();if(recognition===control)recognition=null},
+  abort(){if(phase==='model')cancelSpeechLoad();release();if(recognition===control)recognition=null},
   stop(){
    if(!current()||phase==='finishing')return;
-   if(phase!=='listening'){finish('已取消启动，可重新开始听写。');return}
+   if(phase!=='listening'){if(phase==='model')cancelSpeechLoad();finish('已取消启动，可重新开始听写。');return}
    phase='finishing';detach();button.disabled=true;voiceMessage('正在整理最后一句…');
    flushTimer=setTimeout(()=>finish('已停止，最后一段可能未听完整，请核对后登记。'),4000);
    try{rec.retrieveFinalResult()}catch{finish('已停止，请核对听写内容。')}
@@ -1901,6 +1905,13 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='pasteRoster'){clearImport()}if(e.target.id==='studentSearch'){search=e.target.value;renderStudents()}if(e.target.id==='transcript'){voiceSession.weak=[];updateReview()}});
 document.addEventListener('change',e=>{
  const el=e.target;
+ if(el.id==='speechFile'&&el.files[0]){
+  localSpeechFile=el.files[0];el.value='';stopVoice(true);cancelSpeechLoad();
+  if(deviceModel){deviceModel.then(m=>m.terminate()).catch(()=>{});deviceModel=null}
+  $('#transcript').readOnly=false;$('#micMeter').hidden=true;
+  const start=$('[data-act="listen"]');start.disabled=false;start.innerHTML=icon('mic')+L('开始听写','Start listening');
+  voiceMessage(L('已选择离线包，点「开始听写」后会从手机读取。','Local pack selected. Tap Start listening to use it.'));return;
+ }
  if(el.id==='classSelect'){batchSelection.clear();activeClass=el.value;filter='all';search='';undo=null;render()}
  if(el.dataset.batch!==undefined){if(el.checked)batchSelection.add(el.dataset.batch);else batchSelection.delete(el.dataset.batch);updateBatch()}
  if(el.id==='batchAll'){$$('[data-batch]').forEach(b=>{b.checked=el.checked;if(el.checked)batchSelection.add(b.dataset.batch);else batchSelection.delete(b.dataset.batch)});updateBatch()}

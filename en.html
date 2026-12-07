@@ -1574,7 +1574,7 @@ function classroomMatcher(students){
 
 function rollModal(useVoice){
  const j=job(),speech=window.SpeechRecognition||window.webkitSpeechRecognition;
- const help='<div class="voicebar">'+action('listen',"Start listening",'mic','btn')+"<div><div class=\"fine\" id=\"listenStatus\" role=\"status\">On-device speech recognition</div><meter hidden id=\"micMeter\" aria-label=\"Microphone level\" min=\"0\" max=\"1\" value=\"0\"></meter></div></div><details class=\"micHelp\" id=\"micHelp\"><summary>Microphone help and dictation options</summary><p class=\"hint\">If recording is restricted in this window, open the page in Safari or Chrome. You can also type names or use keyboard dictation under Manual entry.</p><div class=\"actions\">"+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+"\" target=\"_blank\" rel=\"noopener\">Open in a new window</a>"+action('copyUrl',"Copy link",'copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html?v=2'+(EN?'&amp;lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+action('keyboardVoice',L('用键盘听写','Use keyboard dictation'),'keyboard','softbtn','id="keyboardVoice" hidden')+(speech?action('native',"Use browser dictation",'mic'):'')+'</div>'+(speech?"<p class=\"fine\">Your browser may send audio to its speech service when you use browser dictation.</p>":'')+'</details>';
+ const help='<div class="voicebar">'+action('listen',"Start listening",'mic','btn')+"<div><div class=\"fine\" id=\"listenStatus\" role=\"status\">On-device speech recognition</div><meter hidden id=\"micMeter\" aria-label=\"Microphone level\" min=\"0\" max=\"1\" value=\"0\"></meter></div></div><details class=\"micHelp\" id=\"micHelp\"><summary>Microphone help and dictation options</summary><p class=\"hint\">If recording is restricted in this window, open the page in Safari or Chrome. You can also type names or use keyboard dictation under Manual entry.</p><div class=\"actions\">"+(location.protocol==='https:'||location.protocol==='http:'?'<a class="softbtn" href="'+esc(location.href)+"\" target=\"_blank\" rel=\"noopener\">Open in a new window</a>"+action('copyUrl',"Copy link",'copy')+'<a class="softbtn" target="_blank" rel="noopener" href="./mic-check.html?v=3'+(EN?'&amp;lang=en':'')+'">'+L('手机语音自测','Mobile voice check')+'</a>':'')+action('keyboardVoice',L('用键盘听写','Use keyboard dictation'),'keyboard','softbtn','id="keyboardVoice" hidden')+(speech?action('native',"Use browser dictation",'mic'):'')+'</div>'+(!EN?'<label class="fine" for="speechFile">网络慢时，可选手机里已保存的普通话离线 ZIP</label><input class="field" type="file" id="speechFile" accept=".zip,application/zip,application/x-zip-compressed">':'')+(speech?"<p class=\"fine\">Your browser may send audio to its speech service when you use browser dictation.</p>":'')+'</details>';
  showModal('roll',useVoice?"Voice roll call":"Type names or IDs",'<p class="hint">'+className()+' · '+esc(j.title)+'</p>'+modeControl()+'<p id="modeHint" class="hint">'+modeHint()+'</p>'+(useVoice?help:'')+(useVoice?"<div id=\"voiceReview\"></div><details class=\"rawEntry\"><summary>Manual entry and transcript</summary>":'')+'<label class="label" for="transcript">'+L('补录学生姓名或学号','Enter student names or IDs')+'</label><textarea rows="2" id="transcript" placeholder="'+L('用顿号或空格分隔','Separate names or IDs with commas')+'"></textarea>'+(useVoice?'</details>':'<div id="voiceReview"></div>')+'<div class="dialogActions">'+action('copyDraft',L('复制未交姓名','Copy missing names'),'copy','softbtn','disabled')+action('saveRoll',"Save entry",'check','btn','disabled')+'</div>','mic');
  voiceSession={useVoice,parse:classroomMatcher(j.students),choices:new Map(),registered:[],weak:[],groups:[]};updateReview();
  if(useVoice)beginListening();else $('#transcript').focus();
@@ -1592,18 +1592,22 @@ function beginNative(){
  rec.onstart=()=>{if(recognition===rec)voiceMessage("Listening with browser dictation. Tap Stop listening when finished.")};
  try{rec.start();button.innerHTML=icon('square')+"Stop listening";voiceMessage("Starting browser dictation…");updateReview()}catch{failed=true;status.textContent="Could not start the microphone. Use keyboard dictation or type names.";reset()}
 }
-let engineLoader=null, deviceModel=null;
+let engineLoader=null, deviceModel=null, loadController=null, localSpeechFile=null;
+function cancelSpeechLoad(){if(loadController){loadController.abort();loadController=null;deviceModel=null}}
 function speechModel(onProgress){
+ if(deviceModel)return deviceModel;
+ const owner=new AbortController();loadController=owner;
  if(!engineLoader){
   engineLoader=new Promise((resolve,reject)=>{
-   const script=document.createElement('script');script.src='./speech/engine.js?v=mobile2';
-   script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error(L('语音组件加载失败，请检查连接后重试。','Could not load the speech engine script. Check the connection and retry.')))};document.head.append(script);
+   const script=document.createElement('script');script.src='./speech/engine.js?v=mobile3';
+   script.onload=resolve;script.onerror=()=>{script.remove();reject(Error(L('语音组件脚本未能加载，请检查网络后重试。','Could not load the speech script. Check the connection and retry.')))};document.head.append(script);
   }).catch(e=>{engineLoader=null;throw e});
  }
- return engineLoader.then(()=>{
-  if(!deviceModel)deviceModel=window.KejianSpeechModel.load(onProgress,EN?'en':'zh').catch(e=>{deviceModel=null;throw e});
-  return deviceModel;
- });
+ deviceModel=engineLoader.then(()=>window.KejianSpeechModel.load(onProgress,EN?'en':'zh',{file:localSpeechFile,signal:owner.signal})).then(model=>{
+  if(loadController===owner)loadController=null;
+  return model;
+ }).catch(e=>{if(loadController===owner){loadController=null;deviceModel=null}throw e});
+ return deviceModel;
 }
 function micProblem(err){
  const policy=document.permissionsPolicy||document.featurePolicy;
@@ -1664,10 +1668,10 @@ async function beginListening(){
   button.innerHTML=icon('mic')+(issue?"Retry microphone":"Continue listening");button.disabled=false;voiceMessage(message,issue);updateReview();
  }
  const control={
-  abort(){release();if(recognition===control)recognition=null},
+  abort(){if(phase==='model')cancelSpeechLoad();release();if(recognition===control)recognition=null},
   stop(){
    if(!current()||phase==='finishing')return;
-   if(phase!=='listening'){finish("Startup canceled. You can start listening again.");return}
+   if(phase!=='listening'){if(phase==='model')cancelSpeechLoad();finish("Startup canceled. You can start listening again.");return}
    phase='finishing';detach();button.disabled=true;voiceMessage("Finishing the last phrase…");
    flushTimer=setTimeout(()=>finish("Stopped. Check the last phrase, which may be incomplete."),4000);
    try{rec.retrieveFinalResult()}catch{finish("Stopped. Review the matched names.")}
@@ -1901,6 +1905,13 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='pasteRoster'){clearImport()}if(e.target.id==='studentSearch'){search=e.target.value;renderStudents()}if(e.target.id==='transcript'){voiceSession.weak=[];updateReview()}});
 document.addEventListener('change',e=>{
  const el=e.target;
+ if(el.id==='speechFile'&&el.files[0]){
+  localSpeechFile=el.files[0];el.value='';stopVoice(true);cancelSpeechLoad();
+  if(deviceModel){deviceModel.then(m=>m.terminate()).catch(()=>{});deviceModel=null}
+  $('#transcript').readOnly=false;$('#micMeter').hidden=true;
+  const start=$('[data-act="listen"]');start.disabled=false;start.innerHTML=icon('mic')+L('开始听写','Start listening');
+  voiceMessage(L('已选择离线包，点「开始听写」后会从手机读取。','Local pack selected. Tap Start listening to use it.'));return;
+ }
  if(el.id==='classSelect'){batchSelection.clear();activeClass=el.value;filter='all';search='';undo=null;render()}
  if(el.dataset.batch!==undefined){if(el.checked)batchSelection.add(el.dataset.batch);else batchSelection.delete(el.dataset.batch);updateBatch()}
  if(el.id==='batchAll'){$$('[data-batch]').forEach(b=>{b.checked=el.checked;if(el.checked)batchSelection.add(b.dataset.batch);else batchSelection.delete(b.dataset.batch)});updateBatch()}

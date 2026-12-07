@@ -510,7 +510,7 @@
 
     v35('v5', 0x50, sha1);
 
-    const workerUrl = new URL('kaldi-worker.js?v=mobile2', document.currentScript.src);
+    const workerUrl = new URL('kaldi-worker.js?v=mobile3', document.currentScript.src);
     function WorkerFactory(options) {return new Worker(workerUrl, options);}
     /* eslint-enable */
 
@@ -609,8 +609,9 @@
     }
 
     class Model extends EventTarget {
-        constructor(modelUrl, logLevel = 0) {
+        constructor(modelUrl, logLevel = 0, offlineFile) {
             super();
+            this.offlineFile=offlineFile;
             this.modelUrl = modelUrl;
             this._ready = false;
             this.logger = new Logger();
@@ -629,6 +630,7 @@
             this.postMessage({
                 action: "load",
                 modelUrl: this.modelUrl,
+                offlineFile: this.offlineFile,
             });
         }
         postMessage(message, options) {
@@ -869,18 +871,25 @@ function englishGrammar(students) {
             switch (p.stage) {
             case 'support': return word('检查当前窗口的 WebAssembly 支持','Checking WebAssembly support');
             case 'worker': return word('正在启动本地语音任务','Starting the speech worker');
-            case 'runtime': return word('正在下载识别组件','Downloading the speech engine') + (p.total ? ' ' + Math.floor(100*Math.min(p.loaded,p.total)/p.total)+'%' : '') + attempt;
+            case 'import': return word('正在校验本机离线包','Checking your offline pack')+' '+Math.floor(100*p.loaded/p.total)+'%';
+            case 'imported': return word('离线文件已校验','Offline files verified');
+            case 'runtime':
+            case 'part': {
+                const label=p.stage==='runtime'?word('识别组件','Speech engine'):word('语音模型','Speech model');
+                const n=Math.floor(100*(p.loaded||0)/(p.total||1));
+                return label+' '+n+'% · '+word('已就绪 ','ready ')+(p.completed||0)+'/'+p.count+
+                  (p.local?word(' · 从手机读取',' · reading local file'):p.mirror?word(' · 正在尝试备用线路',' · trying backup route'):'');
+            }
             case 'compile': return word('正在初始化设备识别引擎','Initializing the speech engine');
             case 'cache': return word('正在读取本机语音缓存','Reading the speech cache');
             case 'manifest': return word('正在获取语音包目录','Fetching the speech pack file list') + attempt;
-            case 'part': return word('正在下载语音包第 '+p.part+'/'+p.count+' 个文件','Downloading speech file '+p.part+' of '+p.count) + ' · ' + Math.floor(100*p.loaded/p.total) + '%' + attempt;
             case 'extract': return word('下载完成，正在解压语音包','Download complete. Unpacking the speech files');
             case 'save': return word('正在保存语音缓存','Saving the speech cache');
             case 'model': return word('正在载入已解压的语音模型','Opening the unpacked speech model');
             default: return word('正在准备语音','Preparing speech');
             }
         },
-        load(onProgress, language='zh') {
+        load(onProgress, language='zh', options={}) {
             const en = language.startsWith('en');
             const word = (zh, english) => en ? english : zh;
             const api = this;
@@ -889,8 +898,15 @@ function englishGrammar(students) {
             if (unsupported) return Promise.reject(Error(word('当前窗口没有开放 '+unsupported+'，请用微信右上角「…」在浏览器打开，或使用键盘语音。','This window does not support '+unsupported+'. Open the page in a browser or use keyboard dictation.')));
             return new Promise((resolve,reject) => {
                 let model,timer,settled=false,last={stage:'worker'};
+                const signal=options.signal;
+                const cancel=()=>{
+                    if(settled)return;
+                    settled=true;cleanup();if(model)model.worker.terminate();
+                    reject(new DOMException('Cancelled','AbortError'));
+                };
                 const cleanup=()=>{
                     clearTimeout(timer);
+                    if(signal)signal.removeEventListener('abort',cancel);
                     if (!model) return;
                     model.removeEventListener('load',ready);
                     model.removeEventListener('error',problem);
@@ -902,6 +918,7 @@ function englishGrammar(students) {
                     settled=true;cleanup();
                     if(model)model.worker.terminate();
                     const network=['runtime','manifest','part'].includes(last.stage);
+                    if(String(reason).includes('pack-format')){reject(Error(word('请选择课笺普通话离线包的原始 ZIP 文件，下载后无需解压。','Choose the original Kejian Mandarin ZIP file without extracting it.')));return;}
                     const place=api.describe(last,language);
                     const hint=network ? word('请重新检测；如果仍失败，可切换 Wi-Fi 或移动网络。','Retry, or switch Wi-Fi/mobile network.')
                         : word('请在独立浏览器重试，也可在「手动补录」中使用键盘语音。','Try a standalone browser or keyboard dictation under manual entry.');
@@ -913,14 +930,15 @@ function englishGrammar(students) {
                     timer=setTimeout(()=>failure(word('超时','timeout')),120000);
                     if(onProgress)onProgress(status);
                 };
-                function progress(event){report(event.detail);}
+                function progress(event){if(event.detail.stage==='imported')model.offlineSaved=event.detail.persisted;report(event.detail);}
                 function problem(event){failure(event.detail?.error || event.message || word('识别任务中断','speech worker interrupted'));}
                 function ready(event){
                     if(!event.detail.result){failure('model');return;}
                     if(settled)return;settled=true;cleanup();resolve(model);
                 }
+                if(signal){if(signal.aborted){cancel();return;}signal.addEventListener('abort',cancel,{once:true});}
                 report(last);
-                try {model=new Vosk.Model(manifest,-1);} catch(e){failure(e.message);return;}
+                try {model=new Vosk.Model(manifest,-1,options.file);} catch(e){failure(e.message);return;}
                 model.addEventListener('load',ready);
                 model.addEventListener('error',problem);
                 model.addEventListener('progress',progress);
