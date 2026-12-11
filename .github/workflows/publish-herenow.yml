@@ -1,0 +1,31 @@
+name: Publish Kejian to here.now
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'en.html'
+      - 'mic-check.html'
+      - 'account/**'
+      - 'speech/**'
+      - 'downloads/**'
+      - 'deploy/publish_here.py'
+permissions:
+  contents: read
+concurrency:
+  group: kejian-herenow-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Update the existing classroom site
+        env:
+          HERENOW_API_KEY: ${{ secrets.HERENOW_API_KEY }}
+        run: python3 deploy/publish_here.py
