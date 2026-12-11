@@ -1,0 +1,13 @@
+{
+  "proxies": {
+    "/teacher-api/health": {
+      "upstream": "https://kejian-teacher-accounts.moderntamarind32.chatgpt.site/api/health",
+      "method": "GET"
+    },
+    "/teacher-api/*": {
+      "upstream": "https://kejian-teacher-accounts.moderntamarind32.chatgpt.site/api",
+      "method": "POST",
+      "rateLimit": "1200/hour/ip"
+    }
+  }
+}

@@ -1,52 +1,36 @@
-(function () {
+// The bearer session is scoped to this browser tab. A new device signs in again.
+window.createKejianProvider = function () {
   'use strict';
-  function result(response) {
-    if (response.error) throw response.error;
-    return response.data;
+  const proxy=location.hostname==='steady-plover-h2jh.here.now';
+  const base=proxy?'/teacher-api/':'https://kejian-teacher-accounts.moderntamarind32.chatgpt.site/api/';
+  const key='kejian.teacher.session.v2';
+  let token='';
+  try{token=sessionStorage.getItem(key)||'';}catch{}
+  function keep(value){
+    token=value;
+    try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key);}catch{}
   }
-  window.createKejianProvider = function (sdk, config) {
-    const app = sdk.init({env:config.envId, region:'ap-shanghai', persistence:'session',
-      ...(config.publishableKey ? {accessKey:config.publishableKey} : {})});
-    const auth = app.auth({persistence:'session'});
-    const current = async () => {
-      const user = result(await auth.getUser(true)).user;
-      if (!user || !user.id || user.is_anonymous || !user.phone) throw Error('SESSION');
-      return {id:user.id, phone:user.phone, name:user.user_metadata?.name || '', username:user.user_metadata?.username || ''};
-    };
-    return {
-      async restore() {
-        const {session} = result(await auth.getSession());
-        return session ? current() : null;
-      },
-      async send(phone) {
-        const challenge = result(await auth.signInWithOtp({phone,options:{shouldCreateUser:true}}));
-        return async code => { result(await challenge.verifyOtp({token:code})); return current(); };
-      },
-      async passwordLogin(phone,password) { result(await auth.signInWithPassword({phone,password})); return current(); },
-      async profile(name,username) {
-        const user = await current();
-        if (username !== user.username) result(await auth.updateUser({username}));
-        if (name !== user.name) result(await auth.updateUser({name}));
-        return current();
-      },
-      async passwordCode() {
-        const user = await current();
-        const phone = '+86 '+user.phone.replace(/[^0-9]/g,'').slice(-11);
-        const verification = await auth.getVerification({phone_number:phone});
-        return async (code,password) => {
-          if ((await current()).id !== user.id) throw Error('SESSION');
-          const verified = await auth.verify({verification_id:verification.verification_id,verification_code:code});
-          const sudo = await auth.sudo({verification_token:verified.verification_token});
-          await auth.setPassword({sudo_token:sudo.sudo_token,new_password:password});
-        };
-      },
-      async logout() { const answer = await auth.signOut(); if (answer?.error) throw answer.error; },
-      async call(action,expectedUid,extra={}) {
-        const answer = await app.callFunction({name:'kejian-account',data:{action,expectedUid,...extra}});
-        const payload = typeof answer.result==='string' ? JSON.parse(answer.result) : answer.result;
-        if (!payload || payload.error) throw Error(payload?.error || 'NETWORK');
-        return payload;
-      }
-    };
+  async function call(path,data={}){
+    const headers={'Content-Type':'application/json'};
+    if(token){if(proxy)data={...data,sessionToken:token};else headers.Authorization='Bearer '+token;}
+    const response=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(data),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+    const answer=await response.json();
+    if(!response.ok||answer.error)throw Error(answer.error||'NETWORK');
+    return answer;
+  }
+  async function enter(path,data){const answer=await call(path,data);keep(answer.token);return answer;}
+  return {
+    async restore(){
+      if(!token)return null;
+      try{return (await call('me')).user;}catch(e){if(e.message==='SESSION'){keep('');return null;}throw e;}
+    },
+    enter,
+    async profile(name,username){return (await call('profile',{name,username})).user;},
+    async password(current,password){await enter('password',{current,password});},
+    async logout(){
+      try{await call('logout');}catch(e){if(e.message!=='SESSION')throw e;}
+      keep('');
+    },
+    call:(action,expectedUid,extra)=>call(action,{expectedUid,...extra})
   };
-})();
+};

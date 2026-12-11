@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const button=document.getElementById('accountButton'),status=document.getElementById('accountStatus');
-  let provider=null,user=null,sync=null,loading=false,ready=false,challenge=null,waitUntil=0;
-  let passwordMode=false,setupError=false,sequence=0,working=false;
+  let provider=null,user=null,sync=null,loading=false,ready=false;
+  let mode='login',recoveryKey='',sequence=0,working=false;
   const words={
     loading:L('正在读取账号历史','Loading account history'),saved:L('已同步到账号','Saved to your account'),
     pending:L('等待同步','Waiting to sync'),saving:L('正在同步','Syncing'),
@@ -15,12 +15,12 @@
   const command=(id,label,primary=false)=>'<button type="button" class="'+(primary?'btn':'softbtn')+'" data-account="'+id+'">'+label+'</button>';
   const submit=label=>'<button type="submit" class="btn">'+label+'</button>';
   const toolsRow=content=>'<div class="accountActions">'+content+'</div>';
-  const codeField=()=>field('accountCode',L('六位短信验证码','6-digit SMS code'),'text','inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required');
-  const newPassword=()=>field('accountPassword',L('新密码（至少 8 位）','New password (at least 8 characters)'),'password','autocomplete="new-password" minlength="8" maxlength="64" required');
+  const passwordField=(id,label,fresh=false)=>field(id,label,'password','autocomplete="'+(fresh?'new-password':'current-password')+'" '+(fresh?'minlength="8" ':'')+'maxlength="128" required');
+  const usernameField=()=>field('accountUsername',L('用户名','Username'),'text','autocomplete="username" autocapitalize="none" minlength="2" maxlength="32" required');
   function textFor(phase){return words[phase]||'';}
   function paint(){
     button.textContent=user?(user.name||user.username||L('我的账号','My account')):L('登录','Sign in');
-    if(ready&&!provider)button.textContent=L('本机模式','Device mode');
+
     button.title=L('个人账号','Account');button.disabled=loading;
     const note=user?(textFor(sync?.phase)||words.loading):'';
     status.textContent=note;status.hidden=!note;
@@ -32,37 +32,44 @@
     showModal('account',L('个人账号','Account'),content+'<p id="accountFeedback" role="status" aria-live="polite"></p>','users-round');
   }
   function errorMessage(e){
-    const msg=String(e?.code||'')+' '+String(e?.message||'');
-    if(/SESSION|AUTH|expired.token|not.authenticated/i.test(msg))return L('登录状态已失效，请重新登录。','Your session expired. Please sign in again.');
-    if(/rate|frequent|limit|captcha|too_many/i.test(msg))return L('验证请求受限，请稍后再试，或完成服务商的人机验证。','Verification is limited. Complete the provider check or try again later.');
-    if(/otp|code|password|credential|verification/i.test(msg))return L('验证未通过，请检查手机号、密码或短信验证码。','Verification failed. Check the phone number, password or SMS code.');
-    return L('操作未完成，请检查网络后重试。','Could not complete the request. Check your connection and retry.');
+    const messages={
+      USERNAME:L('用户名可用 2 至 32 个中英文字母、数字、下划线或短横线。','Use 2–32 letters, numbers, underscores or hyphens for the username.'),
+      TAKEN:L('这个用户名已有人使用，请换一个。','That username is taken. Choose another.'),
+      PASSWORD_RULE:L('密码长度须为 8 至 128 个字符。','Use a password between 8 and 128 characters.'),
+      CREDENTIALS:L('验证未通过，请核对用户名、密码或恢复码。','Verification failed. Check your username, password or recovery code.'),
+      RATE:L('尝试次数过多，请稍后再试。','Too many attempts. Please try again later.'),
+      SESSION:L('登录已过期，请重新登录。','Your session expired. Please sign in again.')
+    };
+    return messages[e?.message]||L('连接未完成，请检查网络并重试。','Could not connect. Check your connection and retry.');
   }
   function paintDialog(){
-    if(!ready){show('<p>'+L('正在连接账号服务…','Connecting to the account service…')+'</p>');return;}
-    if(!provider){show('<p>'+L('手机号登录暂未开通。你可以继续在本机登记作业和查看历史。','Phone sign-in is not available yet. You can keep recording and viewing homework on this device.')+'</p>'+ (setupError?toolsRow(command('reload',L('重试连接','Retry connection'))):''));return;}
-    if(user){dashboard();return;}
-    const phone=challenge?.phone||'';
-    const help=passwordMode?'':('<p class="hint">'+L('首次验证将创建账号。登录后，新建的班级和作业会保存到个人账号。','Your first verification creates an account. New classes and homework are saved to that account.')+'</p>');
-    const loginMode=passwordMode?L('用短信验证码登录','Use an SMS code'):L('用密码登录','Use a password');
-    show('<form data-account-form="login">'+help+'<label class="label" for="accountPhone">'+L('中国大陆手机号','Mainland China mobile number')+'</label>'+
-      '<div class="accountPhone"><span>+86</span><input id="accountPhone" inputmode="tel" type="tel" autocomplete="tel-national" required maxlength="11" pattern="1[3-9][0-9]{9}" value="'+esc(phone)+'"></div>'+
-      (passwordMode?field('accountPassword',L('密码','Password'),'password','required autocomplete="current-password" maxlength="64"'):
-        toolsRow(command('send',L('获取验证码','Send code')))+codeField())+
-      toolsRow(submit(passwordMode?L('登录','Sign in'):L('验证并登录 / 注册','Verify & sign in or register'))+command('mode',loginMode))+'</form>');
-    timerLabel();
+    if(!ready){show('<p>'+L('正在读取账号…','Loading account…')+'</p>');return;}
+    if(user){if(recoveryKey)return recoveryDialog();dashboard();return;}
+    const reg=mode==='register',recover=mode==='recover';
+    const title=reg?L('创建账号','Create account'):recover?L('重设密码','Reset password'):L('登录','Sign in');
+    const help=reg?L('取一个用户名并设置密码。注册后请保存恢复码，以便忘记密码时找回账号。','Choose a username and password. Save the recovery code after registration in case you forget your password.'):
+      recover?L('输入用户名和注册时保存的恢复码，再设置新密码。','Enter your username and saved recovery code, then choose a new password.'):
+      L('在不同设备登录同一账号，即可查看自己的班级和作业历史。','Sign in to the same account on any device to see your classes and homework history.');
+    show('<form data-account-form="login"><p class="hint">'+help+'</p>'+usernameField()+
+      (recover?field('accountRecovery',L('恢复码','Recovery code'),'text','autocomplete="off" autocapitalize="none" maxlength="40" required'):'')+
+      passwordField('accountPassword',reg||recover?L('设置密码（至少 8 位）','Choose a password (8+ characters)'):L('密码','Password'),reg||recover)+toolsRow(submit(title))+
+      toolsRow(mode==='login'?command('register',L('创建新账号','Create account'))+command('recover',L('忘记密码','Forgot password')):command('signin',L('返回登录','Back to sign in')))+'</form>');
+  }
+  function recoveryDialog(){
+    show('<label class="label" for="recoveryKey">'+L('保存你的个人恢复码','Save your recovery code')+'</label><p class="hint">'+L('忘记密码时，凭用户名和此恢复码可找回账号。请保存到自己的密码管理器，或抄下来。','Use this code and your username to recover your account. Save it in your password manager or write it down.')+'</p>'+
+      '<input id="recoveryKey" class="field" readonly value="'+esc(recoveryKey)+'">'+toolsRow(command('copyRecovery',L('复制恢复码','Copy recovery code'))+command('ackRecovery',L('已保存，进入课笺','Saved, open Kejian'),true)));
   }
   function dashboard(){
-    const masked=user.phone.replace(/(\d{3})\d{4}(\d{4})$/,'$1••••$2');
+    const accountLabel=user.username;
     const actions=sync?.phase==='conflict'
       ? command('export',L('导出本页修改','Export this tab’s changes'))+command('reviewCloud',L('读取云端版本','Use cloud version'))
       : command('refresh',L('立即同步','Sync now'));
     const guest=guestData();
-    show('<p>'+esc(masked)+' · '+esc(textFor(sync?.phase))+'</p>'+toolsRow(actions)+
-      '<form data-account-form="profile">'+field('accountName',L('显示名称（可用中文）','Display name'),'text','maxlength="48" required value="'+esc(user.name)+'"')+
-      field('accountUsername',L('登录用户名（字母、数字、短横线或下划线）','Username (letters, digits, hyphen or underscore)'),'text','autocomplete="username" maxlength="32" value="'+esc(user.username)+'"')+
+    show('<p>'+esc(accountLabel)+' · '+esc(textFor(sync?.phase))+'</p>'+toolsRow(actions)+
+      '<form data-account-form="profile">'+field('accountName',L('显示名称（可用中文）','Display name'),'text','maxlength="48" value="'+esc(user.name)+'"')+
+      field('accountUsername',L('登录用户名','Sign-in username'),'text','autocomplete="username" maxlength="32" value="'+esc(user.username)+'"')+
       toolsRow(submit(L('保存名称','Save names')))+'</form>'+
-      toolsRow(command('password',L('设置或修改密码','Set or change password')))+
+      toolsRow(command('password',L('修改密码','Change password')))+
       (guest&&Object.keys(guest.classes).length?toolsRow(command('import',L('从本机导入已有记录','Import this device’s records'))):'')+
       toolsRow(command('logout',L('退出账号','Sign out'))));
   }
@@ -88,23 +95,14 @@
     }finally{loading=false;document.getElementById('layout').inert=false;paint();}
   }
   function guest(){
-    sequence++;sync?.stop();sync=null;user=null;challenge=null;waitUntil=0;passwordMode=false;
+    sequence++;sync?.stop();sync=null;user=null;recoveryKey='';mode='login';
     lastDisk=null;storageWarning='';const local=readState(),warning=storageWarning;
     install(local);storageWarning=warning;restoreSelection();render();paint();
   }
-  function timerLabel(){
-    const b=document.querySelector('[data-account="send"],[data-account="passwordSend"]');
-    if(!b)return;
-    const left=Math.ceil((waitUntil-Date.now())/1000);
-    b.disabled=working||left>0;
-    if(left>0){b.textContent=L(left+' 秒后可重发','Resend in '+left+'s');setTimeout(()=>{if(b.isConnected)timerLabel();},700);}
-    else b.textContent=L('获取验证码','Send code');
-  }
   function passwordDialog(){
-    challenge=null;
-    show('<form data-account-form="password"><p>'+L('验证绑定的手机号后设置新密码。','Verify your linked phone to set a new password.')+'</p>'+
-      toolsRow(command('passwordSend',L('获取验证码','Send code')))+codeField()+newPassword()+
-      toolsRow(submit(L('保存新密码','Save new password'))+command('back',L('返回账号','Back to account')))+'</form>');timerLabel();
+    show('<form data-account-form="password">'+passwordField('currentPassword',L('当前密码','Current password'))+
+      passwordField('accountPassword',L('新密码（至少 8 位）','New password (8+ characters)'),true)+
+      toolsRow(submit(L('保存新密码','Save password'))+command('back',L('返回账号','Back to account')))+'</form>');
   }
   function reviewImport(){
     const data=guestData();if(!data)return;
@@ -128,41 +126,35 @@
     state=merged;persist();closeDialog();render();paint();
   }
   async function act(key){
-    if(key==='mode'){passwordMode=!passwordMode;challenge=null;paintDialog();return;}
-    if(key==='reload'){await setup();paintDialog();return;}
-    if(key==='back'){challenge=null;paintDialog();return;}
-    if(key==='send'){
-      if(Date.now()<waitUntil)return;
-      const f=$('#accountPhone');if(!f.reportValidity())return;
-      const phone=f.value;challenge=null;
-      const verify=await provider.send('+86'+phone);
-      challenge={phone,verify};waitUntil=Date.now()+60000;timerLabel();feedback(L('验证码已发送。','Code sent.'));return;
-    }
+    if(['signin','register','recover'].includes(key)){mode=key==='signin'?'login':key;paintDialog();return;}
+    if(key==='back'){paintDialog();return;}
     if(key==='login'){
-      const phone=$('#accountPhone').value;
-      let identity;
-      if(passwordMode)identity=await provider.passwordLogin('+86'+phone,$('#accountPassword').value);
-      else{
-        if(challenge?.phone!==phone)return feedback(L('请先为当前手机号获取验证码。','Request a code for this phone number first.'));
-        identity=await challenge.verify($('#accountCode').value);
-      }
-      challenge=null;await activate(identity);closeDialog();return;
+      const data={username:$('#accountUsername').value.trim(),password:$('#accountPassword').value};
+      if(mode==='recover')data.recovery=$('#accountRecovery').value.trim();
+      const answer=await provider.enter(mode,data);
+      recoveryKey=answer.recovery||'';
+      if(recoveryKey)try{sessionStorage.setItem('kejian.recovery.'+answer.user.id,recoveryKey);}catch{}
+      await activate(answer.user);mode='login';
+      if(recoveryKey)recoveryDialog();else closeDialog();return;
     }
     if(!user)return;
+    if(key==='copyRecovery'){
+      const el=$('#recoveryKey');el.focus();el.select();
+      try{await navigator.clipboard.writeText(recoveryKey);feedback(L('已复制。','Copied.'));}
+      catch{feedback(L('已选中恢复码，可长按复制。','Code selected. Press and hold to copy.'));}return;
+    }
+    if(key==='ackRecovery'){
+      try{sessionStorage.removeItem('kejian.recovery.'+user.id);}catch{}
+      recoveryKey='';closeDialog();return;
+    }
     if(key==='profile'){
-      const name=$('#accountName').value.trim(),handle=$('#accountUsername').value.trim();
-      if(!name || ((handle||user.username)&&(!/^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,30}[A-Za-z0-9])?$/.test(handle)||/^\d+$/.test(handle))))
-        return feedback(L('请填写显示名称，用户名不能全为数字，首尾须是字母或数字。','Enter a display name and a username with a letter or separator and alphanumeric ends.'));
-      user=await provider.profile(name,handle);paint();dashboard();feedback(L('名称已保存。','Names saved.'));return;
+      user=await provider.profile($('#accountName').value.trim(),$('#accountUsername').value.trim());
+      paint();dashboard();feedback(L('名称已保存。','Names saved.'));return;
     }
     if(key==='password'){passwordDialog();return;}
-    if(key==='passwordSend'){
-      if(Date.now()<waitUntil)return;
-      challenge={verifyPassword:await provider.passwordCode()};waitUntil=Date.now()+60000;timerLabel();feedback(L('验证码已发送到绑定的手机。','Code sent to your linked phone.'));return;
-    }
     if(key==='savePassword'){
-      if(!challenge?.verifyPassword)return feedback(L('请先获取短信验证码。','Request a code first.'));
-      await challenge.verifyPassword($('#accountCode').value,$('#accountPassword').value);challenge=null;dashboard();feedback(L('密码已更新。','Password updated.'));return;
+      await provider.password($('#currentPassword').value,$('#accountPassword').value);
+      dashboard();feedback(L('密码已更新。','Password updated.'));return;
     }
     if(key==='import'){reviewImport();return;}
     if(key==='confirmImport'){mergeGuest();return;}
@@ -182,14 +174,14 @@
         }
       }
       const layout=document.getElementById('layout');layout.inert=true;
-      try{await provider.logout();if(key==='confirmLogout')sync.discardLocal();guest();}finally{layout.inert=false;}
+      try{await provider.logout();try{sessionStorage.removeItem('kejian.recovery.'+user.id);}catch{}if(key==='confirmLogout')sync.discardLocal();guest();}finally{layout.inert=false;}
     }
   }
   async function run(key){
     if(working)return;
     working=true;
     const form=$('#modal');form.setAttribute('aria-busy','true');
-    try{await act(key);}catch(e){feedback(errorMessage(e));}finally{working=false;form.removeAttribute('aria-busy');timerLabel();}
+    try{await act(key);}catch(e){feedback(errorMessage(e));}finally{working=false;form.removeAttribute('aria-busy');}
   }
   button.addEventListener('click',paintDialog);
   document.addEventListener('click',e=>{const b=e.target.closest('[data-account]');if(b)run(b.dataset.account);});
@@ -203,17 +195,12 @@
     if(!document.hidden&&sync&&!dialogType)sync.refresh().catch(()=>{});
   });
   async function setup(){
-    ready=false;setupError=false;
+    ready=false;
     try{
-      if(location.protocol==='file:')return;
-      const response=await fetch('./account/config.json',{cache:'no-cache'});if(!response.ok)throw Error();
-      const config=await response.json();if(!config.envId)return;
-      if(!window.KejianCloudbase)await new Promise((resolve,reject)=>{
-        const el=document.createElement('script');el.src='./account/cloudbase.js';el.onload=resolve;el.onerror=reject;document.head.append(el);
-      });
-      provider=window.createKejianProvider(window.KejianCloudbase,config);
-      const identity=await provider.restore();if(identity)await activate(identity);
-    }catch{setupError=true;if(user)paint();}finally{ready=true;paint();if(dialogType==='account')paintDialog();}
+      provider=window.createKejianProvider();
+      const identity=await provider.restore();
+      if(identity){try{recoveryKey=sessionStorage.getItem('kejian.recovery.'+identity.id)||'';}catch{}await activate(identity);}
+    }catch{if(user)paint();}finally{ready=true;paint();if(dialogType==='account')paintDialog();}
   }
   window.KejianAccount={get active(){return !!user;},save(data){sync.save(data);paint();},paint};
   paint();setup();
